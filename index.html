@@ -1,0 +1,147 @@
+<!doctype html><html lang="pt-BR"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SAM Studio IA • Produção</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top right,#282036,transparent 50%),#101015;color:#f8f6f4;font:15px/1.5 system-ui;min-height:100vh}main,header{max-width:1240px;margin:auto;padding:22px 4%}header,.row,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #35313e}strong{font-size:20px;letter-spacing:-.7px}i{font-style:normal;color:#ffbc81}b{color:#ffbd87}small,label,p{color:#bcb8ca}small{letter-spacing:1.5px;font-size:11px;text-transform:uppercase}button,input,textarea,select,.btn{border:1px solid #403c4a;border-radius:11px;padding:11px 14px;color:inherit;background:#24232d;font:inherit}button,.btn{cursor:pointer;font-size:14px;font-weight:550}button:hover,.btn:hover{border-color:#ffbc81}button:disabled{opacity:.5}input,textarea,select{width:100%;background:#13131a;margin:5px 0 13px;outline-color:#ffa870}textarea{resize:vertical}label{display:block;font-size:13px}label input,label textarea{color:white;font-size:15px}.gold,nav .on{background:#ffc08c;color:#2b190c;border-color:transparent}nav{margin:20px 0}nav button{border-color:transparent;background:none;color:#c7c1d0}.grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:24px}.box,aside{padding:21px;border:1px solid #373440;background:#1b1a22dd;border-radius:20px;margin-bottom:15px}aside{align-self:start;text-align:center}h1{font-size:clamp(24px,3.1vw,38px);line-height:1.18;letter-spacing:-1px;margin:10px 0}h2{margin:0 0 13px;font-size:19px}.push{margin-left:auto}canvas{display:block;width:100%;max-width:275px;border-radius:14px;margin:15px auto;background:black}.scene{flex:1;min-width:78px;text-align:left;padding:10px}.on{border-color:#ffc08c;background:#382c2a}#msg{position:fixed;bottom:12px;left:5%;right:5%;margin:auto;width:fit-content;background:#ffdbbd;color:#24180d;border-radius:14px;padding:14px;z-index:5}#msg:empty{display:none}audio{max-width:100%}a{color:#ffc08c}dialog{max-width:90%;background:#201e28;color:white;border:1px solid #534959;border-radius:20px}dialog::backdrop{background:#080810cd}video{display:block;max-height:70vh;max-width:100%;margin:10px auto}pre{white-space:pre-wrap;overflow-wrap:anywhere} @media(max-width:780px){.grid{grid-template-columns:1fr}nav{gap:3px}nav button{padding:9px}.box{padding:15px}header .push{margin:0}header strong{width:100%}}
+</style>
+<header><strong><i>◩ SAM</i> Studio IA</strong><small id=status></small><button class=push onclick="backup()">↓ Salvar cópia</button><label class=btn>Importar<input hidden type=file accept=".json" onchange="restore(this)"></label><button onclick="fresh()">＋ Projeto</button></header>
+<main><div class=row><select style="width:auto;max-width:100%" id=projects onchange="switchTo(this.value)"></select><small class=push>Studio local · 0.2</small></div>
+<h1 id=title></h1><nav id=nav></nav><div class=grid><section id=panel></section><aside><div class=row><small>Monitor</small><small class=push id=time></small></div><canvas width=720 height=1280 id=screen></canvas><button onclick="play()">▷ Ver episódio</button> <button class=gold onclick="render()">↓ WebM</button><p id=info></p></aside></div></main>
+<dialog id=modal><form method=dialog><button>Fechar</button></form><div id=result></div></dialog><div role=status id=msg></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),uid=()=>crypto.randomUUID(),ctx=$('screen').getContext('2d')
+const base=()=>({id:uid(),title:'Nova série',idea:'',cast:'',agents:[{name:'Roteirista',rule:'Crie um roteiro dramático brasileiro. Termine com uma revelação.'},{name:'Direção de arte',rule:'Crie uma descrição visual detalhada para cada cena, com iluminação e enquadramento.'},{name:'Continuidade',rule:'Aponte contradições de tempo, figurino e motivações. Sugira correções.'}],eps:[{name:'Piloto',scenes:[scene()]}]})
+function scene(visual='',line='',sec=6){return {visual,line,sec,img:'',sound:''}}
+let p=base(),db,tab=0,e=0,s=0,a=0,token='',cfg={url:'',model:'',image:'',voiceModel:'',voice:''},timer,rev=0,painting=0
+Object.assign(p,{title:'O entregador que herdou um império',idea:'Na última entrega da noite, um rapaz descobre por que sua mãe escondeu o nome do pai.',cast:'Ravi, 26 anos, entregador de jaqueta mostarda. Helena, 58 anos, advogada de terno azul.'})
+p.eps[0]={name:'A última entrega',scenes:[scene('São Paulo à noite. Ravi estaciona diante de uma mansão.','Nunca tinham me pedido um documento para entregar uma pizza.'),scene('Helena abre o portão com uma fotografia nas mãos.','Ravi? Esperei vinte e seis anos por essa entrega.'),scene('Close na foto de sua mãe segurando um bebê.','No verso, a letra da minha mãe. “Filho, se ela te encontrar, corra.”',8)]}
+const ep=()=>p.eps[e],sc=()=>ep().scenes
+function say(t){clearTimeout(timer);$('msg').textContent=t;timer=setTimeout(()=>$('msg').textContent='',6000)}
+let req=indexedDB.open('sam-studio-local',1)
+req.onupgradeneeded=()=>req.result.createObjectStore('work',{keyPath:'id'})
+req.onerror=()=>{say('Sem armazenamento local. Salve uma cópia.');draw()}
+req.onsuccess=()=>{db=req.result;let r=db.transaction('work').objectStore('work').getAll();r.onsuccess=()=>{let all=r.result;if(all.length)p=all.find(x=>x.id===localStorage.lastStudio)||all[0];save();draw()}}
+function save(){if(!db)return;let n=++rev;$('status').textContent='Salvando…';let t=db.transaction('work','readwrite');t.objectStore('work').put(p);localStorage.lastStudio=p.id;t.oncomplete=()=>{if(n===rev){$('status').textContent='✓ Salvo neste navegador';list()}};t.onabort=()=>{$('status').textContent='Erro ao salvar';say('Verifique o espaço e salve uma cópia agora.')}}
+function list(){let r=db.transaction('work').objectStore('work').getAll();r.onsuccess=()=>$('projects').innerHTML=r.result.map(x=>'<option value="'+x.id+'" '+(x.id===p.id?'selected':'')+'>'+esc(x.title)+'</option>').join('')}
+function use(x){p=x;e=s=a=tab=0;save();draw()}
+function switchTo(id){let r=db.transaction('work').objectStore('work').get(id);r.onsuccess=()=>use(r.result)}
+function fresh(){use(base())}
+function file(data,name){let link=document.createElement('a');link.href=URL.createObjectURL(data);link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+function backup(){file(new Blob([JSON.stringify(p)],{type:'application/json'}),'SAM-'+p.title+'.json')}
+function valid(x){return typeof x==='string'}
+function scenes(arr){if(!Array.isArray(arr)||!arr.length||arr.length>100)throw Error('Use de 1 a 100 cenas.');return arr.map(c=>{if(!valid(c.visual)||!valid(c.line))throw Error('Confira visual e line.');let z=scene(c.visual,c.line,Math.max(1,Math.min(120,Math.round(+c.sec)||6)));for(let k of ['img','sound'])if(c[k]&&/^data:(image\/(png|jpeg|webp)|audio\/[a-z0-9.+-]+);base64,/i.test(c[k]))z[k]=c[k];return z})}
+async function restore(el){try{let x=JSON.parse(await el.files[0].text());if(![x.title,x.idea,x.cast].every(valid)||!x.agents.length||!x.agents.every(y=>valid(y.name)&&valid(y.rule))||!x.eps.length)throw Error();use({id:uid(),title:x.title,idea:x.idea,cast:x.cast,agents:x.agents,eps:x.eps.map(y=>({name:String(y.name),scenes:scenes(y.scenes)}))})}catch{say('Cópia inválida. Confira o arquivo JSON.')}el.value=''}
+let fields=[]
+function field(name,obj,key,rows=0){let i=fields.push([obj,key])-1,attr='oninput="edit('+i+',this.value)"';return '<label>'+name+(rows?'<textarea rows="'+rows+'" '+attr+'>'+esc(obj[key])+'</textarea>':'<input '+attr+' value="'+esc(obj[key])+'">')+'</label>'}
+function edit(i,v){let [o,k]=fields[i];o[k]=v;if(o===cfg){if(k==='url'){token='';$('key').value=''}return}save();monitor()}
+const btn=(t,fn,cl='')=>'<button class="'+cl+'" onclick="'+fn+'">'+esc(t)+'</button>',box=(title,body)=>'<div class=box><h2>'+title+'</h2>'+body+'</div>',row=x=>'<div class=row>'+x+'</div>'
+function draw(){
+fields=[];let c=sc()[s],ag=p.agents[a]
+$('nav').innerHTML=['Episódios','Série e elenco','Agentes IA','Conexão','Exportar','SAM Drama ADM'].map((t,i)=>btn(t,'tab='+i+';draw()',i===tab?'on':'')).join('')
+let h=''
+if(tab===0){
+h=box('Temporada 01',row(epList()+btn('＋ Episódio','addEp()'))+'<br>'+field('Nome do episódio',ep(),'name')+row(sc().map((x,i)=>btn('C'+String(i+1).padStart(2,'0')+'  ·  '+x.sec+'s','s='+i+';draw()','scene '+(i===s?'on':''))).join('')+btn('＋ Cena','sc().push(scene());s=sc().length-1;save();draw()')))
+h+=box('Cena '+(s+1),field('Ação, cenário e câmera',c,'visual',2)+field('Fala ou narração • legenda na tela',c,'line',3)+row('<label>Duração em segundos<input type=number min=1 max=120 value="'+c.sec+'" onchange="sc()[s].sec=Math.min(120,Math.max(1,Math.round(+this.value)||6));save();draw()"></label>'+btn('←','move(-1)')+btn('→','move(1)')+btn('Excluir cena','removeScene()'))+row(upload('Imagem','image/jpeg,image/png,image/webp','img')+btn('Gerar imagem','ask(1)')+upload('Áudio','audio/*','sound')+btn('Gerar voz','ask(2)'))+(c.img?btn('Retirar imagem',"clearMedia('img')"):'')+(c.sound?'<audio controls src="'+esc(c.sound)+'"></audio>'+btn('Retirar áudio',"clearMedia('sound')"):'')+'<p>Sem imagem, o monitor usa a ilustração de fundo. Ajuste a duração para a fala caber.</p>')
+}
+if(tab===1)h=box('Identidade da série',field('Título',p,'title')+field('Sinopse e arco da temporada',p,'idea',5)+field('Elenco • aparência, figurino, voz e relações',p,'cast',6)+btn('Preparar roteiro →','a=0;tab=2;draw()','gold'))
+if(tab===2)h=box('Equipe criativa',row(p.agents.map((x,i)=>btn(x.name,'a='+i+';draw()',i===a?'on':'')).join('')+btn('＋ Agente','newAgent()'))+'<br>'+field('Nome',ag,'name')+field('Instruções do agente',ag,'rule',4)+field('Pedido para esta execução',ag,'task',2)+row(btn('Gerar novo episódio','ask(0)','gold')+btn('Pedir parecer','ask(3)')+btn('Ver prompt','promptView()'))+'<p>Os agentes usam o modelo de texto da conexão. Cada um tem instruções próprias. Para trabalhar sem API, copie o prompt e cole a resposta abaixo.</p>')+box('Resposta do agente',field('Texto ou JSON',ag,'reply',6)+btn('Importar JSON como episódio','applyReply()'))
+if(tab===3)h=box('Provedor de IA','<p>Use somente um endereço de confiança compatível com API v1 e acesso direto do navegador (CORS). A mudança de endereço limpa a chave. A conexão vale até fechar ou recarregar.</p>'+field('URL base com /v1 • HTTPS ou localhost',cfg,'url')+'<label>Chave de sessão (opcional para servidor local)<input type=password autocomplete=off id=key oninput="token=this.value.trim()"></label>'+field('Modelo de texto • chat/completions',cfg,'model')+field('Modelo de imagem • images/generations com b64_json',cfg,'image')+field('Modelo de fala • audio/speech',cfg,'voiceModel')+field('Identificador da voz',cfg,'voice')+btn('Abrir agentes','tab=2;draw()','gold')+'<p>Gerar envia o texto necessário ao provedor e pode consumir créditos. A chave não entra no projeto. Não publique chaves em apps distribuídos.</p>')
+if(tab===4)h=box('Montagem vertical • 720 × 1280','<p>O episódio selecionado usa imagens estáticas, legendas e áudios das cenas. Mantenha esta janela em primeiro plano durante a gravação em tempo real.</p>'+row(btn('Exportar WebM','render()','gold')+btn('Legendas SRT','srt()')+btn('Roteiro TXT','scriptFile()'))+'<p>Guarde uma cópia JSON antes de limpar os dados do navegador ou trocar de PC. Ela inclui mídias e agentes de toda a série.</p>'+btn('Salvar cópia completa','backup()'))
+if(tab===5)h=adminPanel();$('panel').innerHTML=h;if($('key'))$('key').value=token;monitor()}
+function epList(){return '<select style="flex:1;min-width:135px" onchange="e=+this.value;s=0;draw()">'+p.eps.map((x,i)=>'<option value="'+i+'" '+(e===i?'selected':'')+'>E'+(i+1)+' · '+esc(x.name)+'</option>').join('')+'</select>'}
+function addEp(x={name:'Episódio '+(p.eps.length+1),scenes:[scene()]}){p.eps.push(x);e=p.eps.length-1;s=tab=0;save();draw()}
+function move(d){if(sc()[s+d]){let c=sc().splice(s,1)[0];s+=d;sc().splice(s,0,c);save();draw()}}
+function removeScene(){if(sc().length===1)return say('Mantenha ao menos uma cena.');if(confirm('Excluir esta cena e suas mídias?')){sc().splice(s,1);s=Math.min(s,sc().length-1);save();draw()}}
+function newAgent(){p.agents.push({name:'Novo agente',rule:''});a=p.agents.length-1;save();draw()}
+function upload(t,m,k){return '<label class=btn>＋ '+t+'<input hidden type=file accept="'+m+'" onchange="attach(this,\''+k+'\')"></label>'}
+function clearMedia(k){sc()[s][k]='';save();draw()}
+function attach(el,k){let f=el.files[0],c=sc()[s];if(!f)return;if(f.size>12000000||!(k==='img'?/^image\/(png|jpeg|webp)$/:/^audio\//).test(f.type))return say('Confira o formato. Máximo de 12 MB por mídia.');let r=new FileReader();r.onload=()=>{c[k]=r.result;save();draw()};r.readAsDataURL(f)}
+function promptText(json=true){let ag=p.agents[a];return [ag.rule,p.title,p.idea,p.cast,'Referência: '+ep().name,...sc().map(c=>c.visual+' / '+c.line),ag.task,json?'Escreva o próximo episódio em português BR. Responda apenas em JSON {"name":"título","scenes":[{"visual":"ação e câmera","line":"fala breve","sec":6}]}. Entre 3 e 8 cenas.':'Entregue seu parecer em português.'].join('\n')}
+function promptView(){$('result').innerHTML='<textarea rows=14 style="width:min(68vw,640px)">'+esc(promptText())+'</textarea>';$('modal').showModal()}
+function applyReply(){try{let x=JSON.parse(p.agents[a].reply.replace(/```(json)?/g,'').trim());addEp({name:String(x.name||'Rascunho'),scenes:scenes(x.scenes)})}catch{say('Confira o JSON. Veja o formato em Ver prompt.')}}
+async function ask(k){
+let c=sc()[s],ag=p.agents[a],model=[cfg.model,cfg.image,cfg.voiceModel,cfg.model][k]
+if(!cfg.url||!model||k===2&&!cfg.voice){tab=3;draw();return say('Informe o endereço, modelo e, para áudio, a voz.')}
+try{
+let u=new URL(cfg.url.trim());if((u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname)))||u.username||u.password||u.search||u.hash)throw Error('URL inválida.')
+if(!confirm('Enviar texto para '+u.origin+' usando '+model+'? Pode haver cobrança.'+(k===1&&c.img||k===2&&c.sound?' A mídia atual será substituída.':'')))return
+$('result').textContent='Gerando… Fechar cancela o pedido local.';let ctrl=new AbortController();$('modal').onclose=()=>ctrl.abort();$('modal').showModal()
+let path=k===1?'images/generations':k===2?'audio/speech':'chat/completions',data=k===1?{prompt:'Cena cinematográfica vertical 9:16, sem texto. '+p.cast+' '+c.visual,size:'1024x1536'}:k===2?{input:c.line,voice:cfg.voice,response_format:'mp3'}:{messages:[{role:'user',content:promptText(k===0)}]}
+let r=await fetch(u.href.replace(/\/$/,'')+'/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({model,...data}),redirect:'error',signal:ctrl.signal})
+if(!r.ok)throw Error('HTTP '+r.status+' • confira chave, créditos, modelo e formato.')
+if(k===2){let b=await r.blob();if(!b.size||!b.type.startsWith('audio/'))throw Error('Esperado áudio MP3.');c.sound=await new Promise((ok,no)=>{let f=new FileReader();f.onload=()=>ok(f.result);f.onerror=no;f.readAsDataURL(b)})}
+else if(k===1){let b=(await r.json()).data[0].b64_json;if(!b)throw Error('Esperado b64_json.');let img='data:image/png;base64,'+b;await pic(img);c.img=img}
+else{let t=(await r.json()).choices[0].message.content;if(!valid(t))throw Error('Resposta sem texto.');ag.reply=t}
+save();draw();say(k===0?'Confira o roteiro e clique em Importar JSON como episódio.':'Pronto.')
+}catch(err){say(err.name==='AbortError'?'Cancelado':err instanceof TypeError?'Falha na conexão ou no formato da resposta. Verifique CORS e URL.':err.message)}
+finally{if($('modal').open)$('modal').close()}}
+function pic(url){return new Promise((ok,no)=>{let img=new Image();img.onload=()=>ok(img);img.onerror=()=>no(Error('Imagem inválida'));img.src=url})}
+function wrap(t,size,w){ctx.font='bold '+size+'px Arial';let l=[''];for(let word of t.split(/\s+/)){let j=l.length-1;if(l[j]&&ctx.measureText(l[j]+' '+word).width>w)l.push(word);else l[j]+=(l[j]?' ':'')+word}return l}
+function paint(c,img,i){
+let g=ctx.createLinearGradient(0,0,0,1280);['#17162c','#684364','#fa9866','#251936','#0e0e1a'].forEach((x,j)=>g.addColorStop([0,.32,.56,.7,1][j],x));ctx.fillStyle=g;ctx.fillRect(0,0,720,1280)
+if(img){let z=Math.max(720/img.width,1280/img.height);ctx.drawImage(img,(720-img.width*z)/2,(1280-img.height*z)/2,img.width*z,img.height*z)}
+else{ctx.fillStyle='#ffdea1';ctx.beginPath();ctx.arc(490,665,116,0,7);ctx.fill()
+for(let j=0;j<3;j++)for(let n=0;n<16;n++){let x=n*54-j*27,y=720+j*90+Math.sin(n*17+j*8+i)*104;ctx.fillStyle=['#67405a','#33213d','#161426'][j];ctx.fillRect(x,y,55,580);for(let v=0;v<14;v++)for(let q=0;q<3;q++)if(Math.cos(n*35+v*6.8+q*9)>0.47){ctx.fillStyle='#ffca8777';ctx.fillRect(x+9+q*14,y+14+v*19,5,8)}}
+ctx.fillStyle='#ffcc98';ctx.textAlign='center';ctx.font='bold 23px Arial';ctx.fillText('S A M   /   D R A M A',360,154);let l=wrap(p.title,65,620);ctx.fillStyle='white';l.slice(0,5).forEach((x,j)=>ctx.fillText(x,360,270+j*76,630))}
+let lines=wrap(c.line,40,610);let sz=40;while(lines.length>6&&sz>18)lines=wrap(c.line,sz-=2,610)
+let shade=ctx.createLinearGradient(0,1100-lines.length*sz*1.25,0,1240);shade.addColorStop(0,'#0000');shade.addColorStop(1,'#000e');ctx.fillStyle=shade;ctx.fillRect(0,0,720,1280);ctx.textAlign='center';ctx.fillStyle='white';ctx.shadowColor='black';ctx.shadowBlur=7;lines.forEach((x,j)=>ctx.fillText(x,360,1130-(lines.length-j-1)*sz*1.25,625));ctx.shadowBlur=0}
+async function monitor(){let n=++painting,c=sc()[s];$('title').textContent=p.title;$('time').textContent='9:16 · '+sc().reduce((t,c)=>t+c.sec,0)+' s';$('info').textContent=ep().name+' • Cena '+(s+1)+' de '+sc().length;paint(c,null,s);if(c.img)try{let img=await pic(c.img);if(n===painting)paint(c,img,s)}catch{say('Troque a imagem inválida.')}}
+let stop=false
+async function play(record=false){if(document.hidden)return say('Abra em uma aba visível.');let ac,stream,rec,parts=[],dest;stop=false;let m=$('modal');m.onclose=()=>stop=true;$('result').innerHTML='<div id=progress></div>';m.showModal();$('result').append($('screen'));++painting
+try{ac=new AudioContext();await ac.resume();dest=ac.createMediaStreamDestination();let silent=ac.createConstantSource();silent.offset.value=0;silent.connect(dest);silent.start()
+if(record){stream=$('screen').captureStream(24);stream.addTrack(dest.stream.getAudioTracks()[0]);rec=new MediaRecorder(stream,{mimeType:'video/webm',videoBitsPerSecond:2500000});rec.ondataavailable=x=>parts.push(x.data)}
+for(let [i,c] of sc().entries()){if(stop)break;let img=c.img?await pic(c.img):null,buf=c.sound?await ac.decodeAudioData(await (await fetch(c.sound)).arrayBuffer()):null;if(stop)break
+paint(c,img,i);if(rec&&!i)rec.start(1000);$('progress').textContent=(record?'Gravando':'Reproduzindo')+' • Cena '+(i+1)+' de '+sc().length+' • Fechar interrompe'
+if(buf){let src=ac.createBufferSource();src.buffer=buf;src.connect(ac.destination);src.connect(dest);src.start(0,0,Math.min(buf.duration,c.sec))}
+let end=performance.now()+c.sec*1000;while(!stop&&performance.now()<end){if(document.hidden)throw Error('Mantenha a aba visível.');if(record)ctx.drawImage($('screen'),0,0);await new Promise(r=>setTimeout(r,65))}}
+if(rec&&!stop){await new Promise(ok=>{rec.onstop=ok;rec.stop()});file(new Blob(parts,{type:'video/webm'}),ep().name+'.webm');say('Vídeo exportado.')}
+}catch(err){say('Confira as mídias e use Chrome ou Edge. '+err.message)}
+finally{if(rec?.state==='recording')rec.stop();stream?.getTracks().forEach(t=>t.stop());ac?.close();$('info').parentNode.insertBefore($('screen'),$('info').parentNode.querySelector('button'));m.onclose=null;m.close();monitor()}}
+function render(){play(true)}
+function srt(){let t=0,n=0,stamp=v=>new Date(v*1000).toISOString().slice(11,19)+',000';file(new Blob([sc().map(c=>{let start=t;t+=c.sec;return c.line?++n+'\n'+stamp(start)+' --> '+stamp(t)+'\n'+c.line+'\n\n':''}).join('')]),ep().name+'.srt')}
+function scriptFile(){file(new Blob([[p.title,p.idea,p.cast,ep().name,...sc().map((c,i)=>'Cena '+(i+1)+' • '+c.sec+'s\n'+c.visual+'\n'+c.line)].join('\n\n')]),ep().name+'.txt')}
+let connection={"url":"https://lmoxqztucneslskwbaup.supabase.co","key":"sb_publishable_Eoj3P5lcJdMJ-AUEBeFBjw_SAhml-Yz"},session='',catalog=[],selected=null
+const apiPath='/rest/v1/sam_drama_episodes'
+const validConfig=x=>x.url==='https://lmoxqztucneslskwbaup.supabase.co'&&/^https:\/\/[a-z0-9]{15,30}\.supabase\.co$/.test(x.url)&&/^sb_publishable_[A-Za-z0-9_-]+$/.test(x.key)
+async function initCloud(){
+try{let x=await (await fetch('./config.json',{cache:'no-store'})).json();if(validConfig(x))connection=x}catch{}
+if(!validConfig(connection))connection=JSON.parse(localStorage.samDramaConfig||'{}')
+if(tab===5)draw()}
+initCloud()
+function configure(){
+let x={url:$('host').value.trim().replace(/\/$/,''),key:$('pub').value.trim()}
+if(!validConfig(x))return say('Confira a URL e use somente a chave sb_publishable_.')
+connection=x;localStorage.samDramaConfig=JSON.stringify(x);draw()
+file(new Blob([JSON.stringify(x)],{type:'application/json'}),'config.json')
+say('Coloque o config.json baixado na pasta do site antes de publicar.')}
+function adminPanel(){
+if(!validConfig(connection))return box('Vincular Supabase','<p>Abra o projeto da conta escolhida e copie a URL e a chave pública. Para compartilhar a conexão com o APK, substitua o config.json na pasta do site pelo arquivo baixado.</p><label>URL do projeto<input id=host placeholder="https://….supabase.co"></label><label>Chave pública<input id=pub placeholder="sb_publishable_…"></label>'+btn('Salvar e baixar config.json','configure()','gold'))
+let name=esc(connection.url)
+if(!session)return box('SAM Drama • Administração','<p>'+name+'</p><form onsubmit="loginDrama();return false"><label>E-mail<input id=mail type=email autocomplete=username required></label><label>Senha do usuário Supabase Auth<input type=password id=pass autocomplete=current-password required></label><button class=gold>Entrar no catálogo</button></form><p>Use a conta administrativa do aplicativo. A sessão termina ao sair ou recarregar.</p>')
+let x=selected||{series:p.title,title:ep().name,episode_no:e+1,synopsis:p.idea,video_url:''}
+return box('Catálogo • '+catalog.length,row(btn('Atualizar','refreshDrama()')+btn('Sair','logoutDrama()'))+'<p>'+name+'</p>'+catalog.map((t,i)=>'<p><b>'+esc(t.series)+' · '+t.episode_no+'</b> '+esc(t.title)+'<br>'+(t.published?'Publicado':'Rascunho')+' '+btn('Editar','selected=catalog['+i+'];draw()')+' '+btn(t.published?'Retirar do app':'Publicar','toggleDrama('+i+')')+'</p>').join(''))+box(selected?'Editar episódio':'Novo episódio',btn('Usar episódio aberto no Studio','selected=null;draw()')+'<p>Use um vídeo público HTTPS com reprodução direta. Somente conteúdo gratuito. Retirar do catálogo mantém o arquivo na origem.</p><form onsubmit="saveDrama();return false"><label>Série<input required id=serie value="'+esc(x.series)+'"></label><label>Episódio<input required id=epname value="'+esc(x.title)+'"></label><label>Número<input type=number required min=1 max=9999 id=num value="'+x.episode_no+'"></label><label>Sinopse<textarea id=syn>'+esc(x.synopsis)+'</textarea></label><label>Enviar arquivo público ao Supabase<input type=file accept="video/mp4,video/webm" onchange="sendVideo(this)"></label><label>Link MP4 ou WebM<input type=url required id=video value="'+esc(x.video_url)+'"></label><button class=gold>Salvar como rascunho</button></form>')}
+async function api(path,method='GET',body){
+let r=await fetch(connection.url+path,{method,redirect:'error',headers:{apikey:connection.key,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{}),...(path.startsWith(apiPath)&&body?{Prefer:'return=representation'}:{})},body:body&&JSON.stringify(body)})
+let v=await r.json()
+if(!r.ok){if(r.status===401)logoutDrama();throw Error(r.status===409?'Este número já existe na série. Edite o episódio.':v.msg||v.message||'Confira a conexão e o login.')}
+return v}
+function logoutDrama(){session='';catalog=[];selected=null;draw()}
+async function loginDrama(){try{let credentials={email:$('mail').value.trim(),password:$('pass').value};$('pass').value=''
+let v=await api('/auth/v1/token?grant_type=password','POST',credentials);session=v.access_token
+if(!(await api('/rest/v1/sam_drama_admins?select=user_id')).length)throw Error('Conta sem permissão administrativa.')
+await refreshDrama()}catch(err){logoutDrama();say(err.message)}}
+async function refreshDrama(){try{catalog=await api(apiPath+'?select=*&order=series,episode_no');selected=null;draw()}catch(err){say(err.message)}}
+async function commitDrama(id,fields){try{let result=await api(apiPath+(id?'?id=eq.'+encodeURIComponent(id):''),id?'PATCH':'POST',fields);if(!result.length)throw Error('Nenhuma alteração. Confira o acesso.');await refreshDrama();say('Salvo no Supabase.')}catch(err){say(err.message)}}
+function saveDrama(){if(selected?.published&&!confirm('Salvar como rascunho retira o episódio do catálogo até republicar. Continuar?'))return
+commitDrama(selected?.id,{series:$('serie').value.trim(),title:$('epname').value.trim(),episode_no:Number($('num').value),synopsis:$('syn').value,video_url:$('video').value.trim(),published:false})}
+function toggleDrama(i){let x=catalog[i];if(confirm((x.published?'Retirar do aplicativo?':'Disponibilizar gratuitamente no aplicativo?')))commitDrama(x.id,{published:!x.published})}
+async function sendVideo(el){
+let f=el.files[0];if(!f)return
+if(!['video/webm','video/mp4'].includes(f.type))return say('Escolha um MP4 ou WebM.')
+if(!confirm('Enviar este vídeo para um endereço público no Supabase? Mesmo em rascunho, quem tiver o link poderá reproduzir o arquivo.'))return
+let path='/sam-drama-videos/'+uid()+'.'+f.type.split('/')[1],field=$('video')
+el.disabled=true
+try{say('Enviando vídeo…')
+let r=await fetch(connection.url+'/storage/v1/object'+path,{method:'POST',headers:{apikey:connection.key,Authorization:'Bearer '+session,'Content-Type':f.type},body:f,redirect:'error'})
+if(!r.ok)throw Error('Falha no envio ('+r.status+'). Confira o tamanho permitido, a sessão e o bucket.')
+field.value=connection.url+'/storage/v1/object/public'+path
+say('Enviado. Salve o rascunho para vincular o vídeo.')}catch(err){say(err.message)}finally{el.disabled=false}}
+</script></html>
