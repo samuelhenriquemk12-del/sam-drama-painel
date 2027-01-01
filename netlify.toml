@@ -1,0 +1,3 @@
+[build]
+  command = "mkdir -p dist && cp index.html config.json _headers dist/"
+  publish = "dist"
